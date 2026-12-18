@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>플로우햅 (Flowhab)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 16px); }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+  <div id="app" class="max-w-md mx-auto min-h-screen bg-slate-50 shadow-lg flex flex-col relative">
+    <!-- 상단 헤더 -->
+    <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-20">
+      <div class="flex items-center gap-2">
+        <span class="w-8 h-8 rounded-xl bg-teal-600 text-white font-bold flex items-center justify-center text-sm">F</span>
+        <div>
+          <h1 class="font-bold text-slate-900 leading-tight">플로우햅</h1>
+          <p id="modeLabel" class="text-[11px] text-teal-700 font-medium">회원용 페이지</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="toggleMode()" id="modeBtn" class="text-xs px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 font-medium border border-slate-200">
+          강사 모드
+        </button>
+        <button onclick="logout()" id="logoutBtn" class="hidden text-xs px-2.5 py-1.5 rounded-full bg-rose-50 text-rose-600 font-medium">
+          로그아웃
+        </button>
+      </div>
+    </header>
+
+    <!-- 메인 콘텐츠 -->
+    <main class="flex-1 p-4 pb-24 overflow-y-auto">
+      <!-- 로딩 표시 -->
+      <div id="loading" class="hidden text-center py-10 text-sm text-slate-500">불러오는 중...</div>
+
+      <!-- 1. 회원 로그인 화면 -->
+      <section id="loginView" class="space-y-4 mt-6">
+        <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100">
+          <h2 class="text-lg font-bold text-slate-900 mb-1">환영합니다!</h2>
+          <p class="text-xs text-slate-500 mb-5">이름과 전화번호 뒷자리 4자리를 입력하면<br/>잔여 횟수, 수업 예약, 오늘의 운동 노트를 확인할 수 있어요.</p>
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">이름</label>
+              <input id="loginName" type="text" placeholder="예: 김철수" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">전화번호 뒷자리 (4자리)</label>
+              <input id="loginPhone" type="tel" maxlength="4" placeholder="예: 1234" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+            </div>
+            <button onclick="loginMember()" class="w-full py-3 rounded-xl bg-teal-600 text-white font-semibold text-sm hover:bg-teal-700 transition">
+              내 화면 열기
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-4 text-center">테스트 계정: 김철수 / 1234 · 이영희 / 5678</p>
+        </div>
+      </section>
+
+      <!-- 2. 회원용 화면 -->
+      <section id="memberView" class="hidden space-y-4">
+        <!-- 회원 요약 카드 -->
+        <div class="bg-gradient-to-br from-teal-600 to-teal-700 text-white rounded-2xl p-5 shadow-sm">
+          <p class="text-xs text-teal-100" id="mGreeting">회원님 반갑습니다</p>
+          <div class="flex items-end justify-between mt-2">
+            <div>
+              <p class="text-xs text-teal-100">잔여 수강권</p>
+              <p class="text-2xl font-bold mt-0.5"><span id="mRemaining">0</span>회 <span class="text-sm font-normal text-teal-100">/ <span id="mTotal">0</span>회</span></p>
+            </div>
+            <p class="text-[11px] text-teal-100">만료일: <span id="mExpiry">-</span></p>
+          </div>
+        </div>
+
+        <!-- 탭 콘텐츠: 홈/숙제 -->
+        <div id="mTabHome" class="space-y-4">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <h3 class="font-bold text-sm text-slate-900 mb-3">오늘의 운동 & 숙제 노트</h3>
+            <div id="memberLogsList" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- 탭 콘텐츠: 수업 예약 -->
+        <div id="mTabBook" class="hidden space-y-3">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <h3 class="font-bold text-sm text-slate-900 mb-3">수업 예약하기</h3>
+            <div id="memberClassesList" class="space-y-3"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 강사(관리자)용 화면 -->
+      <section id="adminView" class="hidden space-y-4">
+        <!-- 탭: 오늘 수업 & 출석 -->
+        <div id="aTabClasses" class="space-y-3">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-sm text-slate-900">수업 & 예약자 관리</h3>
+              <button onclick="openAddClass()" class="text-xs px-2.5 py-1 rounded-lg bg-teal-50 text-teal-700 font-semibold">+ 수업 추가</button>
+            </div>
+            <div id="adminClassesList" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- 탭: 회원 관리 & 운동 일지 작성 -->
+        <div id="aTabMembers" class="hidden space-y-3">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-sm text-slate-900">전체 회원</h3>
+              <button onclick="openAddMember()" class="text-xs px-2.5 py-1 rounded-lg bg-teal-50 text-teal-700 font-semibold">+ 회원 등록</button>
+            </div>
+            <div id="adminMembersList" class="space-y-2.5"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 하단 탭바 (회원용) -->
+    <nav id="memberNav" class="hidden bg-white border-t border-slate-200 flex fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-20 safe-bottom">
+      <button onclick="switchMemberTab('home')" id="mNavHome" class="flex-1 py-3 text-xs font-semibold text-teal-600">운동/숙제 노트</button>
+      <button onclick="switchMemberTab('book')" id="mNavBook" class="flex-1 py-3 text-xs font-medium text-slate-400">수업 예약</button>
+    </nav>
+
+    <!-- 하단 탭바 (강사용) -->
+    <nav id="adminNav" class="hidden bg-white border-t border-slate-200 flex fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-20 safe-bottom">
+      <button onclick="switchAdminTab('classes')" id="aNavClasses" class="flex-1 py-3 text-xs font-semibold text-teal-600">수업/출석</button>
+      <button onclick="switchAdminTab('members')" id="aNavMembers" class="flex-1 py-3 text-xs font-medium text-slate-400">회원/일지 작성</button>
+    </nav>
+  </div>
+
+  <!-- 모달: 운동 일지 & 숙제 작성 -->
+  <div id="logModal" class="hidden fixed inset-0 bg-black/40 z-30 flex items-end justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-3xl p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base" id="logModalTitle">운동 일지 & 숙제 작성</h3>
+        <button onclick="closeModal('logModal')" class="text-slate-400 text-xl leading-none">&times;</button>
+      </div>
+      <input type="hidden" id="logMemberId" />
+      <div>
+        <label class="text-xs font-medium text-slate-600">날짜</label>
+        <input id="logDate" type="date" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      </div>
+      <div>
+        <label class="text-xs font-medium text-slate-600">오늘 한 운동</label>
+        <textarea id="logWorkout" rows="2" placeholder="예: 비스트 리치, 스콜피온 리치, 흉추 가동성" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm"></textarea>
+      </div>
+      <div>
+        <label class="text-xs font-medium text-slate-600">집에서 할 숙제 / 미션</label>
+        <input id="logHomework" type="text" placeholder="예: 흉추 회전 스트레칭 3분, 비스트 홀드 30초 3세트" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      </div>
+      <div>
+        <label class="text-xs font-medium text-slate-600">강사 코멘트 (회원 공개)</label>
+        <input id="logComment" type="text" placeholder="예: 어깨가 들리지 않게 호흡 유지해 주세요!" class="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      </div>
+      <button onclick="saveSessionLog()" class="w-full py-3 rounded-xl bg-teal-600 text-white font-semibold text-sm">저장 및 회원에게 전송</button>
+    </div>
+  </div>
+
+  <!-- 모달: 회원 등록 -->
+  <div id="memberModal" class="hidden fixed inset-0 bg-black/40 z-30 flex items-end justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-3xl p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base">새 회원 등록</h3>
+        <button onclick="closeModal('memberModal')" class="text-slate-400 text-xl leading-none">&times;</button>
+      </div>
+      <input id="newMName" type="text" placeholder="이름" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      <input id="newMPhone" type="tel" maxlength="4" placeholder="전화번호 뒷자리 4자리" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      <div class="flex gap-2">
+        <input id="newMTotal" type="number" value="10" placeholder="총 횟수" class="w-1/2 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+        <input id="newMExpiry" type="date" class="w-1/2 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      </div>
+      <input id="newMNote" type="text" placeholder="비공개 강사 메모 (회원에게 안 보임)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      <button onclick="createMember()" class="w-full py-3 rounded-xl bg-teal-600 text-white font-semibold text-sm">회원 등록하기</button>
+    </div>
+  </div>
+
+  <!-- 모달: 수업 추가 -->
+  <div id="classModal" class="hidden fixed inset-0 bg-black/40 z-30 flex items-end justify-center">
+    <div class="bg-white w-full max-w-md rounded-t-3xl p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base">새 수업 개설</h3>
+        <button onclick="closeModal('classModal')" class="text-slate-400 text-xl leading-none">&times;</button>
+      </div>
+      <input id="newCTitle" type="text" placeholder="수업명 (예: 애니멀 플로우 그룹)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      <div class="flex gap-2">
+        <input id="newCDate" type="date" class="w-1/2 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+        <input id="newCTime" type="time" value="10:00" class="w-1/2 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      </div>
+      <input id="newCMax" type="number" value="6" placeholder="정원" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+      <button onclick="createClass()" class="w-full py-3 rounded-xl bg-teal-600 text-white font-semibold text-sm">수업 등록하기</button>
+    </div>
+  </div>
+
+  <script>
+    // Supabase 연결 정보
+    const SUPABASE_URL = 'https://lfueysuxtterottmyuhp.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_RnKncqDuPXfO52RGFsj6Kw_NnUBWq9l';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let currentMode = 'member'; // 'member' | 'admin'
+    let currentMember = null;
+
+    // 초기화
+    window.addEventListener('DOMContentLoaded', () => {
+      const saved = localStorage.getItem('flowhab_member');
+      if (saved) {
+        currentMember = JSON.parse(saved);
+        showMemberView();
+      }
+      document.getElementById('logDate').value = new Date().toISOString().split('T')[0];
+      document.getElementById('newCDate').value = new Date().toISOString().split('T')[0];
+    });
+
+    function toggleMode() {
+      if (currentMode === 'member') {
+        currentMode = 'admin';
+        document.getElementById('modeLabel').textContent = '강사 관리자 모드';
+        document.getElementById('modeBtn').textContent = '회원 화면';
+        document.getElementById('loginView').classList.add('hidden');
+        document.getElementById('memberView').classList.add('hidden');
+        document.getElementById('memberNav').classList.add('hidden');
+        document.getElementById('logoutBtn').classList.add('hidden');
+        document.getElementById('adminView').classList.remove('hidden');
+        document.getElementById('adminNav').classList.remove('hidden');
+        loadAdminData();
+      } else {
+        currentMode = 'member';
+        document.getElementById('modeLabel').textContent = '회원용 페이지';
+        document.getElementById('modeBtn').textContent = '강사 모드';
+        document.getElementById('adminView').classList.add('hidden');
+        document.getElementById('adminNav').classList.add('hidden');
+        if (currentMember) {
+          showMemberView();
+        } else {
+          document.getElementById('loginView').classList.remove('hidden');
+        }
+      }
+    }
+
+    async function loginMember() {
+      const name = document.getElementById('loginName').value.trim();
+      const phone = document.getElementById('loginPhone').value.trim();
+      if (!name || phone.length !== 4) return alert('이름과 전화번호 뒷자리 4자리를 입력해 주세요.');
+
+      const { data, error } = await db.from('members').select('*').eq('name', name).eq('phone_last4', phone).single();
+      if (error || !data) return alert('일치하는 회원 정보를 찾을 수 없습니다.');
+
+      currentMember = data;
+      localStorage.setItem('flowhab_member', JSON.stringify(data));
+      showMemberView();
+    }
+
+    function logout() {
+      currentMember = null;
+      localStorage.removeItem('flowhab_member');
+      document.getElementById('memberView').classList.add('hidden');
+      document.getElementById('memberNav').classList.add('hidden');
+      document.getElementById('logoutBtn').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    async function showMemberView() {
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('memberView').classList.remove('hidden');
+      document.getElementById('memberNav').classList.remove('hidden');
+      document.getElementById('logoutBtn').classList.remove('hidden');
+
+      // 최신 회원 정보 다시 조회
+      const { data } = await db.from('members').select('*').eq('id', currentMember.id).single();
+      if (data) currentMember = data;
+
+      document.getElementById('mGreeting').textContent = `${currentMember.name} 회원님 반갑습니다`;
+      document.getElementById('mRemaining').textContent = currentMember.remaining_sessions;
+      document.getElementById('mTotal').textContent = currentMember.total_sessions;
+      document.getElementById('mExpiry').textContent = currentMember.expiry_date || '-';
+
+      await loadMemberLogs();
+      await loadMemberClasses();
+    }
+
+    async function loadMemberLogs() {
+      const { data } = await db.from('session_logs').select('*').eq('member_id', currentMember.id).order('log_date', { ascending: false });
+      const el = document.getElementById('memberLogsList');
+      if (!data || data.length === 0) {
+        el.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">아직 등록된 운동 노트가 없습니다.</p>`;
+        return;
+      }
+      el.innerHTML = data.map(log => `
+        <div class="border border-slate-100 rounded-xl p-3.5 bg-slate-50/70 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-teal-700">${log.log_date}</span>
+            <label class="flex items-center gap-1.5 text-xs font-medium cursor-pointer">
+              <input type="checkbox" ${log.homework_done ? 'checked' : ''} onchange="toggleHomework('${log.id}', this.checked)" class="rounded text-teal-600 focus:ring-teal-500" />
+              <span class="${log.homework_done ? 'text-teal-700' : 'text-slate-500'}">숙제 완료</span>
+            </label>
+          </div>
+          ${log.workout_content ? `<div class="text-xs"><span class="font-semibold text-slate-700">오늘 한 운동:</span> <span class="text-slate-600">${log.workout_content}</span></div>` : ''}
+          ${log.homework ? `<div class="text-xs"><span class="font-semibold text-slate-700">오늘의 숙제:</span> <span class="text-slate-600">${log.homework}</span></div>` : ''}
+          ${log.coach_comment ? `<div class="text-xs bg-white p-2 rounded-lg border border-slate-100 text-slate-600">💡 ${log.coach_comment}</div>` : ''}
+        </div>
+      `).join('');
+    }
+
+    async function toggleHomework(logId, done) {
+      await db.from('session_logs').update({ homework_done: done }).eq('id', logId);
+      loadMemberLogs();
+    }
+
+    async function loadMemberClasses() {
+      const { data: classes } = await db.from('classes').select('*').order('class_date', { ascending: true });
+      const { data: bookings } = await db.from('bookings').select('*');
+      const el = document.getElementById('memberClassesList');
+      if (!classes || classes.length === 0) {
+        el.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">예정된 수업이 없습니다.</p>`;
+        return;
+      }
+      el.innerHTML = classes.map(c => {
+        const clsBookings = (bookings || []).filter(b => b.class_id === c.id);
+        const myBooking = clsBookings.find(b => b.member_id === currentMember.id);
+        const isFull = clsBookings.length >= c.max_capacity;
+        return `
+          <div class="border border-slate-100 rounded-xl p-3 flex items-center justify-between">
+            <div>
+              <p class="text-xs text-teal-700 font-semibold">${c.class_date} · ${c.class_time}</p>
+              <p class="text-sm font-bold text-slate-800">${c.title}</p>
+              <p class="text-[11px] text-slate-400">정원 ${clsBookings.length} / ${c.max_capacity}</p>
+            </div>
+            ${myBooking
+              ? `<button onclick="cancelBooking('${myBooking.id}')" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold">예약 취소</button>`
+              : `<button onclick="bookClass('${c.id}')" ${isFull ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg ${isFull ? 'bg-slate-100 text-slate-400' : 'bg-teal-600 text-white'} text-xs font-semibold">${isFull ? '마감' : '예약하기'}</button>`
+            }
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function bookClass(classId) {
+      await db.from('bookings').insert({ class_id: classId, member_id: currentMember.id, status: 'reserved' });
+      alert('예약이 완료되었습니다!');
+      loadMemberClasses();
+    }
+
+    async function cancelBooking(bookingId) {
+      await db.from('bookings').delete().eq('id', bookingId);
+      alert('예약이 취소되었습니다.');
+      loadMemberClasses();
+    }
+
+    function switchMemberTab(tab) {
+      const isHome = tab === 'home';
+      document.getElementById('mTabHome').classList.toggle('hidden', !isHome);
+      document.getElementById('mTabBook').classList.toggle('hidden', isHome);
+      document.getElementById('mNavHome').className = `flex-1 py-3 text-xs ${isHome ? 'font-semibold text-teal-600' : 'font-medium text-slate-400'}`;
+      document.getElementById('mNavBook').className = `flex-1 py-3 text-xs ${!isHome ? 'font-semibold text-teal-600' : 'font-medium text-slate-400'}`;
+    }
+
+    function switchAdminTab(tab) {
+      const isClasses = tab === 'classes';
+      document.getElementById('aTabClasses').classList.toggle('hidden', !isClasses);
+      document.getElementById('aTabMembers').classList.toggle('hidden', isClasses);
+      document.getElementById('aNavClasses').className = `flex-1 py-3 text-xs ${isClasses ? 'font-semibold text-teal-600' : 'font-medium text-slate-400'}`;
+      document.getElementById('aNavMembers').className = `flex-1 py-3 text-xs ${!isClasses ? 'font-semibold text-teal-600' : 'font-medium text-slate-400'}`;
+    }
+
+    async function loadAdminData() {
+      const { data: classes } = await db.from('classes').select('*').order('class_date', { ascending: true });
+      const { data: bookings } = await db.from('bookings').select('*');
+      const { data: members } = await db.from('members').select('*').order('created_at', { ascending: false });
+
+      const classEl = document.getElementById('adminClassesList');
+      classEl.innerHTML = (classes || []).map(c => {
+        const clsBookings = (bookings || []).filter(b => b.class_id === c.id);
+        return `
+          <div class="border border-slate-100 rounded-xl p-3 bg-slate-50/60 space-y-2">
+            <div>
+              <p class="text-xs font-bold text-teal-700">${c.class_date} · ${c.class_time} (${clsBookings.length}/${c.max_capacity})</p>
+              <p class="text-sm font-bold text-slate-800">${c.title}</p>
+            </div>
+            <div class="space-y-1.5">
+              ${clsBookings.length === 0 ? `<p class="text-xs text-slate-400">예약자 없음</p>` : clsBookings.map(b => {
+                const m = (members || []).find(x => x.id === b.member_id);
+                if (!m) return '';
+                const attended = b.status === 'attended';
+                return `
+                  <div class="bg-white rounded-lg p-2.5 flex items-center justify-between border border-slate-100">
+                    <div>
+                      <p class="text-xs font-bold text-slate-800">${m.name} <span class="font-normal text-slate-400">(잔여 ${m.remaining_sessions}회)</span></p>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button onclick="openLogModal('${m.id}', '${m.name}')" class="px-2 py-1 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">일지/숙제</button>
+                      <button onclick="checkAttendance('${b.id}', '${m.id}', ${m.remaining_sessions})" ${attended ? 'disabled' : ''} class="px-2 py-1 rounded ${attended ? 'bg-teal-50 text-teal-600' : 'bg-teal-600 text-white'} text-[11px] font-semibold">
+                        ${attended ? '출석 완료' : '출석 -1'}
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }).join('') || `<p class="text-xs text-slate-400 text-center py-4">등록된 수업이 없습니다.</p>`;
+
+      const memEl = document.getElementById('adminMembersList');
+      memEl.innerHTML = (members || []).map(m => `
+        <div class="border border-slate-100 rounded-xl p-3 flex items-center justify-between">
+          <div>
+            <p class="text-sm font-bold text-slate-800">${m.name} <span class="text-xs font-normal text-slate-400">(${m.phone_last4})</span></p>
+            <p class="text-xs text-teal-700">잔여 ${m.remaining_sessions} / ${m.total_sessions}회 · 만료 ${m.expiry_date || '-'}</p>
+            ${m.private_note ? `<p class="text-[11px] text-amber-700 mt-0.5">🔒 ${m.private_note}</p>` : ''}
+          </div>
+          <button onclick="openLogModal('${m.id}', '${m.name}')" class="px-2.5 py-1.5 rounded-lg bg-teal-50 text-teal-700 text-xs font-semibold">일지/숙제</button>
+        </div>
+      `).join('');
+    }
+
+    async function checkAttendance(bookingId, memberId, currentRemaining) {
+      await db.from('bookings').update({ status: 'attended' }).eq('id', bookingId);
+      await db.from('members').update({ remaining_sessions: Math.max(0, currentRemaining - 1) }).eq('id', memberId);
+      alert('출석 처리 및 횟수 1회 차감이 완료되었습니다!');
+      loadAdminData();
+    }
+
+    function openLogModal(memberId, memberName) {
+      document.getElementById('logMemberId').value = memberId;
+      document.getElementById('logModalTitle').textContent = `${memberName} 회원 일지 & 숙제`;
+      document.getElementById('logWorkout').value = '';
+      document.getElementById('logHomework').value = '';
+      document.getElementById('logComment').value = '';
+      document.getElementById('logModal').classList.remove('hidden');
+    }
+
+    async function saveSessionLog() {
+      const member_id = document.getElementById('logMemberId').value;
+      const log_date = document.getElementById('logDate').value;
+      const workout_content = document.getElementById('logWorkout').value.trim();
+      const homework = document.getElementById('logHomework').value.trim();
+      const coach_comment = document.getElementById('logComment').value.trim();
+      await db.from('session_logs').insert({ member_id, log_date, workout_content, homework, coach_comment });
+      closeModal('logModal');
+      alert('운동 일지와 숙제가 회원 화면에 전송되었습니다!');
+    }
+
+    function openAddMember() { document.getElementById('memberModal').classList.remove('hidden'); }
+    async function createMember() {
+      const name = document.getElementById('newMName').value.trim();
+      const phone_last4 = document.getElementById('newMPhone').value.trim();
+      const total = parseInt(document.getElementById('newMTotal').value) || 10;
+      const expiry_date = document.getElementById('newMExpiry').value;
+      const private_note = document.getElementById('newMNote').value.trim();
+      if (!name || phone_last4.length !== 4) return alert('이름과 뒷자리 4자리를 입력하세요.');
+      await db.from('members').insert({ name, phone_last4, total_sessions: total, remaining_sessions: total, expiry_date, private_note });
+      closeModal('memberModal');
+      loadAdminData();
+    }
+
+    function openAddClass() { document.getElementById('classModal').classList.remove('hidden'); }
+    async function createClass() {
+      const title = document.getElementById('newCTitle').value.trim();
+      const class_date = document.getElementById('newCDate').value;
+      const class_time = document.getElementById('newCTime').value;
+      const max_capacity = parseInt(document.getElementById('newCMax').value) || 6;
+      if (!title) return alert('수업명을 입력하세요.');
+      await db.from('classes').insert({ title, class_date, class_time, max_capacity });
+      closeModal('classModal');
+      loadAdminData();
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+  </script>
+</body>
+</html>
